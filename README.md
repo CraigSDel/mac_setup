@@ -2,18 +2,23 @@
 
 One script that sets up a new Mac for development: command-line tools, Java, apps and containers. It installs almost everything with [Homebrew](https://brew.sh), at the latest version.
 
-The shared packages are listed in [Brewfile](Brewfile), and you can [add your own](#add-your-own-packages). [Read the script](install.sh) before running it, as it also changes some settings.
+The shared packages are listed in [Brewfile](Brewfile), and you can [add your own](#add-your-own-packages). [The script](install.sh) asks before it changes settings, starts anything or removes anything.
 
 ## Before you run it
 
 You need an Apple silicon Mac and an administrator account.
 
-On a Mac you already use, note that the script:
+The script installs Homebrew and the listed packages, then asks before it does anything else. Press Return to say no. It asks whether to:
 
-- **Removes Python versions.** It uninstalls every Python that uv downloaded, and older Homebrew Pythons, unless another tool needs them or you list them in a Brewfile.
-- **Cleans up Homebrew.** It runs `brew autoremove` and `brew cleanup`, which remove unused dependencies, old versions and old downloads.
-- **Blocks `npm` and `npx` in the terminal.** It adds lines to `~/.zshrc` so that you use pnpm instead.
-- **Starts two virtual machines.** The everyday one can read and change your whole home folder.
+- **Use Homebrew's tools first in the terminal**, ahead of the older ones Apple includes. This edits `~/.zshrc`.
+- **Run pnpm through Socket Firewall**, which blocks malicious packages. This installs it and edits `~/.zshrc`.
+- **Block `npm` and `npx` in the terminal**, so that you use pnpm instead. If they're already blocked, it asks whether to unblock them. This edits `~/.zshrc`.
+- **Start a virtual machine for containers.** It can read and change your whole home folder.
+- **Start a separate virtual machine for AI agents.** The only Mac folder it can use is `~/ai-sandbox`.
+- **Remove older Python versions.** It lists them first: every Python that uv downloaded, and older Homebrew Pythons that aren't in a Brewfile.
+- **Clean up Homebrew**, by removing old versions, old downloads and packages nothing needs.
+
+It skips a question if the step is already done or there is nothing to do. To change a no to a yes, run the script again.
 
 ## Run it
 
@@ -28,6 +33,19 @@ If macOS offers to install the Command Line Tools when you run `git`, accept, th
 macOS asks for your password along the way. When the script prints `Done.`, open a new terminal window to pick up the changes to `~/.zshrc`.
 
 If a step fails, the script stops. Fix the problem and run it again: it is safe to run more than once, and it doesn't upgrade tools you already have. To upgrade those, run `brew upgrade`.
+
+If the Java installer is interrupted, Homebrew can list Java as installed when it isn't. To fix that, reinstall the version you need:
+
+```sh
+brew reinstall --cask --force temurin@25
+```
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `./install.sh` | Sets up the Mac. Run it again at any time to install new packages or change an answer. |
+| `./install.sh unblock-npm` | Unblocks `npm` and `npx` in the terminal, and does nothing else. |
 
 ## Add your own packages
 
@@ -54,16 +72,24 @@ To change what everyone gets, edit [Brewfile](Brewfile) instead. Both files use 
 | Group | Installed |
 | --- | --- |
 | Tools | git, GitHub CLI, Maven, Gradle, uv, Ruff, Node.js, pnpm, Python |
-| Package security | [Socket Firewall](https://github.com/SocketDev/sfw-free) (`sfw`), installed with npm |
+| Package security | [Socket Firewall](https://github.com/SocketDev/sfw-free) (`sfw`), installed with npm if you say yes |
 | Java | Temurin 25 and 21 |
 | Apps | Visual Studio Code, Ghostty, Claude, Google Chrome |
 | Containers | [Colima](https://github.com/abiosoft/colima) with containerd, and the `nerdctl` command |
 
 ## Using it
 
+These sections apply if you said yes to the matching questions.
+
 ### JavaScript packages
 
-In the terminal, `pnpm` runs through Socket Firewall, which blocks malicious packages. Use `pnpm dlx` in place of `npx`. To run the real npm anyway, use `command npm`.
+In the terminal, `pnpm` runs through Socket Firewall, which blocks malicious packages. Use `pnpm dlx` in place of `npx`.
+
+If you blocked npm and need it:
+
+- **To use it once,** put `command` in front, for example `command npm install`.
+- **To unblock it,** run `./install.sh unblock-npm`, or run `./install.sh` and say yes when it offers to unblock npm. Then open a new terminal window.
+- **To block it again,** run `./install.sh` and say yes when it offers to block npm.
 
 These are shell shortcuts for interactive terminals. Scripts and other programs still run npm and pnpm directly.
 

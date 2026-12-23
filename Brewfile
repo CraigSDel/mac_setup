@@ -16,7 +16,7 @@ brew "gradle"
 brew "maven"
 brew "ruff"
 
-# Java (macOS asks for your password). install.sh checks both versions.
+# Java (macOS asks for your password)
 cask "temurin@21"
 cask "temurin@25"
 

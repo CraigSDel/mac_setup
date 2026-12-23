@@ -9,109 +9,293 @@
 # Homebrew doesn't have it or its version can't work here. In that case, use the
 # official method and say why in a comment. Don't pin versions, so that a new
 # machine always gets the latest.
+#
+# Each step is a function. main, at the bottom, runs them in order. Ask with
+# confirm before changing a setting, starting something or removing something.
 
 # Stop if any step fails.
 set -e
 
-# Find the Brewfiles wherever this script is run from.
-cd "$(dirname "$0")"
+# Ask a yes or no question. Anything but yes means no, and so does having nobody
+# there to answer.
+confirm() {
+  local answer=""
+  read -r -p "$1 [y/N] " answer || echo
+  case "$answer" in
+    [Yy] | [Yy][Ee][Ss]) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 # Install Homebrew on a new machine (macOS asks for your password)
-if [ ! -x /opt/homebrew/bin/brew ]; then
-  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-fi
+install_homebrew() {
+  if [ ! -x /opt/homebrew/bin/brew ]; then
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  fi
 
-# Make Homebrew available while this script runs.
-eval "$(/opt/homebrew/bin/brew shellenv)"
+  # Make Homebrew available while this script runs.
+  eval "$(/opt/homebrew/bin/brew shellenv)"
 
-# Leave anything already installed as it is, instead of upgrading it.
-export HOMEBREW_NO_INSTALL_UPGRADE=1
-export HOMEBREW_BUNDLE_NO_UPGRADE=1
+  # Leave anything already installed as it is, instead of upgrading it.
+  export HOMEBREW_NO_INSTALL_UPGRADE=1
+  export HOMEBREW_BUNDLE_NO_UPGRADE=1
 
-# Install the shared packages, then your own (macOS asks for your password)
-brewfiles=(Brewfile)
-if [ -f Brewfile.local ]; then
-  brewfiles+=(Brewfile.local)
-fi
-for file in "${brewfiles[@]}"; do
-  brew bundle install --file="$file"
-done
+  # Stop Homebrew removing things by itself. The clean_up functions ask first.
+  export HOMEBREW_NO_INSTALL_CLEANUP=1
+  export HOMEBREW_NO_AUTOREMOVE=1
+}
+
+# Set brewfiles to the shared list, then your own if you have one.
+find_brewfiles() {
+  brewfiles=(Brewfile)
+  if [ -f Brewfile.local ]; then
+    brewfiles+=(Brewfile.local)
+  fi
+}
+
+# Install everything in the Brewfiles (macOS asks for your password)
+install_packages() {
+  local file
+  for file in "${brewfiles[@]}"; do
+    brew bundle install --file="$file"
+  done
+}
 
 # In the terminal, use Homebrew's tools before the older ones Apple includes.
-if ! grep -q "brew shellenv" ~/.zshrc 2>/dev/null; then
-  cat >> ~/.zshrc <<'EOF'
+add_homebrew_to_terminal() {
+  if grep -q "brew shellenv" ~/.zshrc 2>/dev/null; then
+    return
+  fi
+  if confirm "Use Homebrew's tools first in the terminal, including for python? This edits ~/.zshrc."; then
+    cat >> ~/.zshrc <<'EOF'
 
 # Use Homebrew's tools first, including for python and python3.
 eval "$(/opt/homebrew/bin/brew shellenv)"
 export PATH="/opt/homebrew/opt/python/libexec/bin:$PATH"
 EOF
-fi
+  fi
+}
 
 # Socket Firewall blocks malicious packages: sfw pnpm install
 # Homebrew doesn't have it. It keeps itself up to date.
-npm install -g sfw
-
-# In the terminal, run pnpm through Socket Firewall and block npm and npx.
-# To run the real npm anyway: command npm
-if ! grep -q "# Block npm" ~/.zshrc 2>/dev/null; then
-  cat >> ~/.zshrc <<'EOF'
-
-# Block npm and npx, and run pnpm through Socket Firewall.
-alias pnpm="sfw pnpm"
-npm() { echo "npm is blocked. Use pnpm." >&2; return 1; }
-npx() { echo "npx is blocked. Use pnpm dlx." >&2; return 1; }
-EOF
-fi
-
-# Homebrew can list a Java version as installed even if its installer was
-# interrupted, so reinstall any whose files are missing.
-for version in 25 21; do
-  if [ ! -d "/Library/Java/JavaVirtualMachines/temurin-$version.jdk" ]; then
-    brew reinstall --cask --force "temurin@$version"
+set_up_socket_firewall() {
+  if grep -q '^alias pnpm="sfw pnpm"' ~/.zshrc 2>/dev/null; then
+    # Already set up, so only make sure it's installed.
+    npm install -g sfw
+    return
   fi
-done
+  if confirm "Install Socket Firewall and run pnpm through it, to block malicious packages? This edits ~/.zshrc."; then
+    npm install -g sfw
+    cat >> ~/.zshrc <<'EOF'
+
+# Run pnpm through Socket Firewall.
+alias pnpm="sfw pnpm"
+EOF
+  fi
+}
+
+# Check for the lines that block_npm_in_terminal adds.
+npm_is_blocked() {
+  grep -q '^np[mx]() { echo .np[mx] is blocked\.' ~/.zshrc 2>/dev/null
+}
+
+# Offer to block npm, or to unblock it if it's already blocked.
+choose_npm_block() {
+  if npm_is_blocked; then
+    if confirm "npm and npx are blocked in the terminal. Unblock them? This edits ~/.zshrc."; then
+      unblock_npm_in_terminal
+    fi
+  else
+    block_npm_in_terminal
+  fi
+}
+
+# To run the real npm once: command npm
+# To unblock it: ./install.sh unblock-npm
+block_npm_in_terminal() {
+  # Leave your own npm function as it is.
+  if grep -q '^npm() {' ~/.zshrc 2>/dev/null; then
+    return
+  fi
+  if confirm "Block npm and npx in the terminal, so that you use pnpm instead? This edits ~/.zshrc."; then
+    cat >> ~/.zshrc <<'EOF'
+
+# Block npm and npx.
+npm() { echo 'npm is blocked. Use pnpm, or "command npm" to run it anyway.' >&2; return 1; }
+npx() { echo 'npx is blocked. Use pnpm dlx, or "command npx" to run it anyway.' >&2; return 1; }
+EOF
+  fi
+}
+
+# Undo block_npm_in_terminal. This removes only the lines that this script added,
+# so your own npm function stays.
+unblock_npm_in_terminal() {
+  local updated
+
+  if ! npm_is_blocked; then
+    echo "This script isn't blocking npm, so there is nothing to change."
+    return
+  fi
+
+  # Hold back each blank line, so that the one above the block goes with it. An
+  # earlier version put the pnpm alias in the same block, so keep that.
+  updated="$(LC_ALL=C awk '
+    /^np[mx]\(\) { echo .np[mx] is blocked\./ { next }
+    $0 == "# Block npm and npx." { blank = 0; next }
+    $0 == "# Block npm and npx, and run pnpm through Socket Firewall." {
+      $0 = "# Run pnpm through Socket Firewall."
+    }
+    blank { print ""; blank = 0 }
+    $0 == "" { blank = 1; next }
+    { print }
+    END { if (blank) print "" }
+  ' ~/.zshrc)"
+
+  # Write into the existing file, to keep its permissions and any symlink.
+  printf '%s\n' "$updated" > ~/.zshrc
+  echo "Unblocked npm and npx. Open a new terminal window to use them."
+}
 
 # Containers, using only Colima. It runs a Linux VM with containerd inside, and
 # its nerdctl command takes the place of the docker command.
+#
+# After a restart, start the VMs again with "colima start" and "colima start ai".
 
 # Everyday VM. It can read and change your whole home folder.
-colima start --runtime containerd
+start_everyday_vm() {
+  if colima status >/dev/null 2>&1; then
+    return
+  fi
+  if confirm "Start a virtual machine for containers? It can read and change your whole home folder."; then
+    colima start --runtime containerd
 
-# Add the nerdctl command (macOS may ask for your password)
-if [ ! -x /usr/local/bin/nerdctl ]; then
-  colima nerdctl install
-fi
+    # Add the nerdctl command (macOS may ask for your password)
+    if [ ! -x /usr/local/bin/nerdctl ]; then
+      colima nerdctl install
+    fi
+  fi
+}
 
 # Sandbox VM for AI agents. The only folder it shares with the Mac is
 # ~/ai-sandbox. Run agents inside it: colima ssh -p ai
-mkdir -p "$HOME/ai-sandbox"
-colima start ai --runtime containerd --mount "$HOME/ai-sandbox:w"
-
-# After a restart, start the VMs again with "colima start" and "colima start ai".
-
-# Remove older versions, so that there is only one copy of each tool. Java 25 and
-# 21 are both kept on purpose.
-
-# Each new Python (such as 3.16) installs next to the last one, so remove all but
-# the latest and any listed in a Brewfile. Homebrew refuses if another tool still
-# needs the older one.
-keep_pythons="$(basename "$(brew --prefix python)")"
-for file in "${brewfiles[@]}"; do
-  listed="$(brew bundle list --formula --file="$file")"
-  keep_pythons="$keep_pythons"$'\n'"$listed"
-done
-for formula in $(brew list --formula | grep '^python@3' || true); do
-  if ! grep -qxF "$formula" <<< "$keep_pythons"; then
-    brew uninstall "$formula" || echo "Kept $formula."
+start_ai_vm() {
+  if colima status -p ai >/dev/null 2>&1; then
+    return
   fi
-done
+  if confirm "Start a separate virtual machine for AI agents? The only Mac folder it can use is ~/ai-sandbox."; then
+    mkdir -p "$HOME/ai-sandbox"
+    colima start ai --runtime containerd --mount "$HOME/ai-sandbox:w"
+  fi
+}
 
-# Remove Pythons that uv downloaded, and use Homebrew's instead. If a project
-# needs another version, uv downloads it again.
-uv python uninstall --all
+# Set old_pythons to the Homebrew Pythons that can go, and uv_pythons to the ones
+# that uv downloaded.
+find_old_pythons() {
+  local keep file listed formula
 
-# Remove dependencies nothing needs any more, then old versions and downloads.
-brew autoremove
-brew cleanup
+  # Each new Python (such as 3.16) installs next to the last one, so find all but
+  # the latest and any listed in a Brewfile.
+  keep="$(basename "$(brew --prefix python)")"
+  for file in "${brewfiles[@]}"; do
+    listed="$(brew bundle list --formula --file="$file")"
+    keep="$keep"$'\n'"$listed"
+  done
 
-echo "Done."
+  old_pythons=()
+  for formula in $(brew list --formula | grep '^python@3' || true); do
+    if ! grep -qxF "$formula" <<< "$keep"; then
+      old_pythons+=("$formula")
+    fi
+  done
+
+  # Homebrew's Python is used instead of these. If a project needs another
+  # version, uv downloads it again.
+  uv_pythons="$(uv python list --only-installed --managed-python)"
+}
+
+list_old_pythons() {
+  echo "These Python versions can be removed:"
+  if [ ${#old_pythons[@]} -gt 0 ]; then
+    printf '  %s (Homebrew)\n' "${old_pythons[@]}"
+  fi
+  if [ -n "$uv_pythons" ]; then
+    echo "$uv_pythons" | awk '{ print "  " $1 " (uv)" }'
+  fi
+}
+
+remove_old_pythons() {
+  local formula
+  if [ ${#old_pythons[@]} -gt 0 ]; then
+    for formula in "${old_pythons[@]}"; do
+      # Homebrew refuses if another tool still needs it.
+      brew uninstall "$formula" || echo "Kept $formula."
+    done
+  fi
+  if [ -n "$uv_pythons" ]; then
+    uv python uninstall --all
+  fi
+}
+
+# Remove older Pythons, so that there is only one copy.
+clean_up_pythons() {
+  kept_pythons=no
+  find_old_pythons
+  if [ ${#old_pythons[@]} -eq 0 ] && [ -z "$uv_pythons" ]; then
+    return
+  fi
+
+  list_old_pythons
+  if confirm "Remove them?"; then
+    remove_old_pythons
+  else
+    kept_pythons=yes
+  fi
+}
+
+clean_up_homebrew() {
+  local unused
+
+  if confirm "Remove old versions and downloads that Homebrew no longer needs?"; then
+    brew cleanup
+  fi
+
+  # Don't offer this if you kept the Pythons, because it could remove them.
+  if [ "$kept_pythons" = yes ]; then
+    return
+  fi
+  unused="$(brew autoremove --dry-run)"
+  if [ -n "$unused" ]; then
+    echo "$unused"
+    if confirm "Remove these packages, which nothing needs any more?"; then
+      brew autoremove
+    fi
+  fi
+}
+
+main() {
+  # Find the Brewfiles wherever this script is run from.
+  cd "$(dirname "$0")"
+
+  install_homebrew
+  find_brewfiles
+  install_packages
+  add_homebrew_to_terminal
+  set_up_socket_firewall
+  choose_npm_block
+  start_everyday_vm
+  start_ai_vm
+  clean_up_pythons
+  clean_up_homebrew
+
+  echo "Done."
+}
+
+case "${1:-}" in
+  "") main ;;
+  unblock-npm) unblock_npm_in_terminal ;;
+  *)
+    echo "Usage: ./install.sh              Set up this Mac" >&2
+    echo "       ./install.sh unblock-npm  Allow npm and npx in the terminal again" >&2
+    exit 1
+    ;;
+esac
