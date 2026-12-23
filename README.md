@@ -11,7 +11,7 @@ You need an Apple silicon Mac and an administrator account.
 The script installs Homebrew and the listed packages, then asks before it does anything else. Press Return to say no. It asks whether to:
 
 - **Use Homebrew's tools first in the terminal**, ahead of the older ones Apple includes. This edits `~/.zshrc`.
-- **Run pnpm through Socket Firewall**, which blocks malicious packages. This installs it and edits `~/.zshrc`.
+- **Run pnpm, pip and uv through Socket Firewall**, which blocks malicious packages. This installs it and edits `~/.zshrc`. It doesn't support private package registries.
 - **Block `npm` and `npx` in the terminal**, so that you use pnpm instead. If they're already blocked, it asks whether to unblock them. This edits `~/.zshrc`.
 - **Start a virtual machine for containers.** It can read and change your whole home folder.
 - **Start a separate virtual machine for AI agents.** The only Mac folder it can use is `~/ai-sandbox`.
@@ -81,9 +81,22 @@ To change what everyone gets, edit [Brewfile](Brewfile) instead. Both files use 
 
 These sections apply if you said yes to the matching questions.
 
-### JavaScript packages
+### Socket Firewall
 
-In the terminal, `pnpm` runs through Socket Firewall, which blocks malicious packages. Use `pnpm dlx` in place of `npx`.
+In the terminal, `pnpm`, `pip`, `pip3`, `uv` and `uvx` run through Socket Firewall, which blocks packages confirmed as malicious. Use them as usual.
+
+- **To run one without it once,** put `command` in front, for example `command uv sync`. You need this for packages from a private registry.
+- **To stop using it for a tool,** delete that tool's `alias` line from `~/.zshrc`, then open a new terminal window.
+
+`python -m pip` doesn't go through it, so use `pip` instead.
+
+**Java isn't protected.** The free version of Socket Firewall doesn't check Maven or Gradle packages. If you run `sfw mvn` or `sfw gradle`, it prints "Protected by Socket Firewall", but Java downloads the packages directly. Checking them needs [Socket Firewall Enterprise](https://docs.socket.dev/docs/socket-firewall-overview), which is paid.
+
+Socket Firewall [collects anonymous usage data](https://docs.socket.dev/docs/socket-firewall-free#telemetry), including package names and your GitHub organization's name.
+
+### npm
+
+Use `pnpm` in place of `npm`, and `pnpm dlx` in place of `npx`.
 
 If you blocked npm and need it:
 
@@ -91,7 +104,7 @@ If you blocked npm and need it:
 - **To unblock it,** run `./install.sh unblock-npm`, or run `./install.sh` and say yes when it offers to unblock npm. Then open a new terminal window.
 - **To block it again,** run `./install.sh` and say yes when it offers to block npm.
 
-These are shell shortcuts for interactive terminals. Scripts and other programs still run npm and pnpm directly.
+These are shell shortcuts for interactive terminals. Scripts and other programs still run npm, pnpm, pip and uv directly.
 
 ### Containers
 

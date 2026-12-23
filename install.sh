@@ -76,21 +76,36 @@ EOF
   fi
 }
 
-# Socket Firewall blocks malicious packages: sfw pnpm install
+# Socket Firewall blocks malicious JavaScript and Python packages.
 # Homebrew doesn't have it. It keeps itself up to date.
+#
+# Don't add mvn or gradle here. The free version doesn't check Java packages, and
+# Java ignores its proxy, but it still prints "Protected by Socket Firewall".
+#
+# To run a tool without it once: command uv
 set_up_socket_firewall() {
-  if grep -q '^alias pnpm="sfw pnpm"' ~/.zshrc 2>/dev/null; then
-    # Already set up, so only make sure it's installed.
-    npm install -g sfw
-    return
-  fi
-  if confirm "Install Socket Firewall and run pnpm through it, to block malicious packages? This edits ~/.zshrc."; then
-    npm install -g sfw
-    cat >> ~/.zshrc <<'EOF'
+  local tool tools=()
 
-# Run pnpm through Socket Firewall.
-alias pnpm="sfw pnpm"
-EOF
+  # Leave out any that are already set up, and any alias of your own.
+  for tool in pnpm pip pip3 uv uvx; do
+    if ! grep -q "^alias $tool=" ~/.zshrc 2>/dev/null; then
+      tools+=("$tool")
+    fi
+  done
+
+  if [ ${#tools[@]} -gt 0 ] &&
+    confirm "Use Socket Firewall to block malicious packages? This installs it if needed and edits ~/.zshrc to run these through it: ${tools[*]}. It doesn't support private package registries."; then
+    npm install -g sfw
+    {
+      echo
+      echo "# Block malicious packages with Socket Firewall."
+      for tool in "${tools[@]}"; do
+        echo "alias $tool=\"sfw $tool\""
+      done
+    } >> ~/.zshrc
+  elif grep -q '^alias [a-z0-9]*="sfw ' ~/.zshrc 2>/dev/null; then
+    # Already in use, so only make sure it's installed.
+    npm install -g sfw
   fi
 }
 
