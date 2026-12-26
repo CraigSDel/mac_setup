@@ -13,6 +13,8 @@ The script installs Homebrew and the listed packages, then asks before it does a
 - **Use Homebrew's tools first in the terminal**, ahead of the older ones Apple includes. This edits `~/.zshrc`.
 - **Run pnpm, pip and uv through Socket Firewall**, which blocks malicious packages. This installs it and edits `~/.zshrc`. It doesn't support private package registries.
 - **Block `npm` and `npx` in the terminal**, so that you use pnpm instead. If they're already blocked, it asks whether to unblock them. This edits `~/.zshrc`.
+- **Let Docker find Compose and Buildx.** This adds links to them in `~/.docker/cli-plugins`.
+- **Replace an everyday virtual machine that doesn't use Docker.** It only asks this if you have one, for example from an earlier version of this script. Saying yes permanently deletes that machine's containers, images, volumes and settings.
 - **Start a virtual machine for containers.** It can read and change your whole home folder.
 - **Start a separate virtual machine for AI agents.** The only Mac folder it can use is `~/ai-sandbox`.
 - **Remove older Python versions.** It lists them first: every Python that uv downloaded, and older Homebrew Pythons that aren't in a Brewfile.
@@ -75,7 +77,7 @@ To change what everyone gets, edit [Brewfile](Brewfile) instead. Both files use 
 | Package security | [Socket Firewall](https://github.com/SocketDev/sfw-free) (`sfw`), installed with npm if you say yes |
 | Java | Temurin 25 and 21 |
 | Apps | Visual Studio Code, Ghostty, Claude, Google Chrome |
-| Containers | [Colima](https://github.com/abiosoft/colima) with containerd, and the `nerdctl` command |
+| Containers | [Colima](https://github.com/abiosoft/colima), and the `docker` command with Compose and Buildx |
 
 ## Using it
 
@@ -108,18 +110,34 @@ These are shell shortcuts for interactive terminals. Scripts and other programs 
 
 ### Containers
 
-Use `nerdctl` in place of `docker`:
+Use `docker` as usual. Colima runs it, so you don't need Docker Desktop:
 
 ```sh
-nerdctl run --rm hello-world
+docker run --rm hello-world
+docker compose up
+docker buildx build .
 ```
 
 There are two virtual machines:
 
-| Name | Purpose | Mac folders it can change |
-| --- | --- | --- |
-| `default` | Everyday work | Your home folder |
-| `ai` | Running AI agents apart from your files | Only `~/ai-sandbox` |
+| Name | Purpose | Runs | Mac folders it can change |
+| --- | --- | --- | --- |
+| `default` | Everyday work | Docker | Your home folder |
+| `ai` | Running AI agents apart from your files | containerd | Only `~/ai-sandbox` |
+
+The `docker` command uses the `default` machine. For containers in the `ai` machine, use `nerdctl`, which takes the same kind of commands:
+
+```sh
+colima nerdctl --profile ai -- run --rm hello-world
+```
+
+If you kept an everyday machine that uses containerd, `docker` can't use it. Use `colima nerdctl -- run --rm hello-world` instead, or run `./install.sh` again to replace the machine.
+
+To remove the links to Compose and Buildx:
+
+```sh
+rm ~/.docker/cli-plugins/docker-compose ~/.docker/cli-plugins/docker-buildx
+```
 
 To open a shell in the `ai` machine:
 

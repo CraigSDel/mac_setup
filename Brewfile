@@ -4,6 +4,9 @@
 
 # install.sh uses these itself, so keep them.
 brew "colima"
+brew "docker"
+brew "docker-buildx"
+brew "docker-compose"
 brew "node"
 brew "pnpm"
 brew "python"

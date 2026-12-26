@@ -171,23 +171,68 @@ unblock_npm_in_terminal() {
   echo "Unblocked npm and npx. Open a new terminal window to use them."
 }
 
-# Containers, using only Colima. It runs a Linux VM with containerd inside, and
-# its nerdctl command takes the place of the docker command.
+# Docker looks for its plugins in ~/.docker/cli-plugins, but Homebrew puts them
+# elsewhere. Link them, instead of editing ~/.docker/config.json, because Colima
+# writes to that file too.
+set_up_docker_plugins() {
+  local source=/opt/homebrew/lib/docker/cli-plugins
+  local plugin plugins=()
+
+  # Docker already looks in Homebrew's folder.
+  if grep -qF "$source" ~/.docker/config.json 2>/dev/null; then
+    return
+  fi
+
+  # Leave any that are already there, such as Docker Desktop's.
+  for plugin in docker-buildx docker-compose; do
+    if [ ! -e ~/.docker/cli-plugins/"$plugin" ] && [ ! -L ~/.docker/cli-plugins/"$plugin" ]; then
+      plugins+=("$plugin")
+    fi
+  done
+  if [ ${#plugins[@]} -eq 0 ]; then
+    return
+  fi
+
+  if confirm "Let the docker command find these plugins: ${plugins[*]}? This adds links to them in ~/.docker/cli-plugins."; then
+    mkdir -p ~/.docker/cli-plugins
+    for plugin in "${plugins[@]}"; do
+      ln -s "$source/$plugin" ~/.docker/cli-plugins/"$plugin"
+    done
+  fi
+}
+
+# Containers, using only Colima. It runs Linux VMs: an everyday one with Docker
+# inside, and a separate one with containerd for AI agents.
 #
 # After a restart, start the VMs again with "colima start" and "colima start ai".
 
+# Print what the everyday VM runs, such as docker or containerd, even if it's
+# stopped. Print nothing if there is no VM.
+everyday_vm_runtime() {
+  colima list 2>/dev/null | awk '$1 == "default" { print $7 }'
+}
+
 # Everyday VM. It can read and change your whole home folder.
 start_everyday_vm() {
+  local runtime
+  runtime="$(everyday_vm_runtime)"
+
+  # An earlier version of this script used containerd, which the docker command
+  # can't use. Colima can't convert a VM, so it has to be deleted.
+  if [ -n "$runtime" ] && [ "$runtime" != docker ]; then
+    echo "Your everyday virtual machine uses $runtime, so the docker command can't use it."
+    if confirm "Replace it with a new one that uses Docker? This permanently deletes its containers, images, volumes and settings. The new one can read and change your whole home folder."; then
+      colima delete --data --force
+      colima start --runtime docker
+      return
+    fi
+  fi
+
   if colima status >/dev/null 2>&1; then
     return
   fi
   if confirm "Start a virtual machine for containers? It can read and change your whole home folder."; then
-    colima start --runtime containerd
-
-    # Add the nerdctl command (macOS may ask for your password)
-    if [ ! -x /usr/local/bin/nerdctl ]; then
-      colima nerdctl install
-    fi
+    colima start --runtime "${runtime:-docker}"
   fi
 }
 
@@ -297,6 +342,7 @@ main() {
   add_homebrew_to_terminal
   set_up_socket_firewall
   choose_npm_block
+  set_up_docker_plugins
   start_everyday_vm
   start_ai_vm
   clean_up_pythons
